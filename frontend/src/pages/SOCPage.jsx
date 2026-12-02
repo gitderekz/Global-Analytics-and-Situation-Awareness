@@ -30,6 +30,8 @@ export default function SOCPage() {
       chartEndpoint="/analytics/threats"
       chartLabelKey="threatType"
       chartValueKey="count"
+      mapEndpoints={{ events: '/events/geojson' }}
+      controlKeys={['events', 'clusters', 'heatmap', 'routes', 'geofences']}
     />
   );
 }

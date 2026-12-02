@@ -16,7 +16,10 @@ export default function ModulePage({
   chartEndpoint,
   chartLabelKey = 'label',
   chartValueKey = 'count',
+  mapEndpoints,
   mapDataTransform,
+  controlKeys,
+  assetTypeFilters,
 }) {
   const [mapData, setMapData] = useState(null);
   const [tableData, setTableData] = useState([]);
@@ -27,25 +30,22 @@ export default function ModulePage({
   useEffect(() => {
     const load = async () => {
       try {
-        const requests = [
-          api.get('/analytics/map-data', { params: eventFilter }),
-          api.get('/analytics/kpis', { params: eventFilter }),
-        ];
+        const requests = [api.get('/analytics/kpis', { params: eventFilter })];
         if (tableConfig?.endpoint) {
           requests.push(api.get(tableConfig.endpoint, { params: { limit: 20, ...eventFilter } }));
         }
-        if (chartEndpoint) {
-          requests.push(api.get(chartEndpoint));
+        if (chartEndpoint) requests.push(api.get(chartEndpoint));
+
+        if (mapEndpoints) {
+          Object.entries(mapEndpoints).forEach(([key, endpoint]) => {
+            requests.push(api.get(endpoint, { params: key === 'events' ? eventFilter : undefined }));
+          });
         }
 
         const results = await Promise.all(requests);
-        if (results[0].data.success) {
-          const payload = results[0].data.data;
-          setMapData(typeof mapDataTransform === 'function' ? mapDataTransform(payload) : payload);
-        }
-        if (results[1].data.success) setKpis(results[1].data.data);
+        if (results[0].data.success) setKpis(results[0].data.data);
 
-        let idx = 2;
+        let idx = 1;
         if (tableConfig?.endpoint && results[idx]) {
           const key = tableConfig.dataKey || 'events';
           setTableData(results[idx].data.data[key] || results[idx].data.data || []);
@@ -53,9 +53,7 @@ export default function ModulePage({
         }
         if (chartEndpoint && results[idx]) {
           let raw = results[idx].data.data;
-          if (raw && !Array.isArray(raw)) {
-            raw = raw.byRisk || raw.byType || raw.byCountry || [];
-          }
+          if (raw && !Array.isArray(raw)) raw = raw.byRisk || raw.byType || raw.byCountry || [];
           const mapped = Array.isArray(raw)
             ? raw.map((d) => ({
                 label: d[chartLabelKey] || d.threatType || d.eventType || d.severity || d.riskLevel,
@@ -63,13 +61,27 @@ export default function ModulePage({
               }))
             : [];
           setChartData(mapped);
+          idx++;
+        }
+
+        if (mapEndpoints) {
+          const dedicatedMapData = {};
+          Object.keys(mapEndpoints).forEach((key) => {
+            const response = results[idx++];
+            dedicatedMapData[key] = response?.data?.success
+              ? response.data.data
+              : { type: 'FeatureCollection', features: [] };
+          });
+          setMapData(dedicatedMapData);
+        } else {
+          setMapData({ events: { type: 'FeatureCollection', features: [] }, assets: { type: 'FeatureCollection', features: [] }, devices: { type: 'FeatureCollection', features: [] } });
         }
       } catch (err) {
         console.error(`Failed to load ${title} data:`, err);
       }
     };
     load();
-  }, [title, eventFilter, tableConfig, chartEndpoint, chartLabelKey, chartValueKey, mapDataTransform]);
+  }, [title, eventFilter, tableConfig, chartEndpoint, chartLabelKey, chartValueKey, mapEndpoints]);
 
   return (
     <div className={styles.page}>
@@ -88,7 +100,11 @@ export default function ModulePage({
 
       <div className={styles.content}>
         <div className={styles.mapArea}>
-          <MapContainer mapData={mapData} />
+          <MapContainer
+            mapData={mapData}
+            controlKeys={controlKeys}
+            assetTypeFilters={assetTypeFilters}
+          />
         </div>
         <div className={styles.sidePanel}>
           {tableConfig && (

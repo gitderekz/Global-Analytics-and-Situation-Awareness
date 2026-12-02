@@ -15,6 +15,9 @@ export default function AssetsPage() {
         assets: payload?.assets || { type: 'FeatureCollection', features: [] },
         devices: { type: 'FeatureCollection', features: [] },
       })}
+      mapEndpoints={{ assets: '/assets/geojson' }}
+      controlKeys={['assets', 'clusters', 'heatmap', 'routes', 'geofences']}
+      assetTypeFilters={['Vehicle', 'Drone', 'Aircraft', 'Ship', 'Container', 'Worker', 'Machine']}
       tableConfig={{
         title: 'Tracked Assets',
         endpoint: '/assets',

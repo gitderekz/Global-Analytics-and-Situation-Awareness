@@ -16,6 +16,8 @@ export default function IoTPage() {
         assets: { type: 'FeatureCollection', features: [] },
         devices: payload?.devices || { type: 'FeatureCollection', features: [] },
       })}
+      mapEndpoints={{ events: '/events/geojson', devices: '/devices/geojson' }}
+      controlKeys={['events', 'clusters', 'heatmap', 'routes', 'geofences']}
       tableConfig={{
         title: 'IoT Devices',
         endpoint: '/devices',

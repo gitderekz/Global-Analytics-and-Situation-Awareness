@@ -16,6 +16,8 @@ export default function EmergencyPage() {
         assets: { type: 'FeatureCollection', features: [] },
         devices: { type: 'FeatureCollection', features: [] },
       })}
+      mapEndpoints={{ events: '/events/geojson' }}
+      controlKeys={['events', 'clusters', 'heatmap', 'routes', 'geofences']}
       tableConfig={{
         title: 'Active Incidents',
         endpoint: '/events',

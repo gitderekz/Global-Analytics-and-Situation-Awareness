@@ -33,6 +33,8 @@ export default function EventsPage() {
       chartEndpoint="/analytics/event-types"
       chartLabelKey="eventType"
       chartValueKey="count"
+      mapEndpoints={{ events: '/events/geojson' }}
+      controlKeys={['events', 'clusters', 'heatmap', 'routes', 'geofences']}
     />
   );
 }

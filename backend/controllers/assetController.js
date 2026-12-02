@@ -93,6 +93,7 @@ exports.getGeoJSON = async (req, res) => {
   try {
     const where = {};
     if (req.query.status) where.status = req.query.status;
+    if (req.query.assetType) where.assetType = req.query.assetType;
     const assets = await Asset.findAll({ where, limit: 10000 });
     return success(res, buildFeatureCollection(assets, 'asset'));
   } catch (err) {

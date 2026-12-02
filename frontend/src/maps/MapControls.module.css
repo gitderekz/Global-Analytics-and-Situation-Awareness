@@ -28,3 +28,28 @@
   color: var(--accent);
   border-color: var(--accent);
 }
+
+.assetTypeFilters {
+  display: flex;
+  gap: 4px;
+  margin-left: 4px;
+  flex-wrap: wrap;
+}
+
+.assetTypeBtn {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.assetTypeBtn:hover,
+.assetTypeBtn.active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgba(59, 130, 246, 0.2);
+}

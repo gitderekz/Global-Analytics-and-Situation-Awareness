@@ -12,8 +12,8 @@ import styles from './MapContainer.module.css';
 
 // const TILE_BASE_URL = `${import.meta.env.VITE_RASTER_MAP_URL || ''}/dunia_basic/{z}/{x}/{y}.jpg`;
 // const MAPTILER_STYLE_URL = `${import.meta.env.VITE_VECTOR_MAP_URL}/dunia_basic/style.json` || 'http://localhost:3650/styles/basic/style.json';
-const TILE_BASE_URL = `${import.meta.env.VITE_RASTER_MAP_URL || ''}/basic/{z}/{x}/{y}.jpg`;
-const MAPTILER_STYLE_URL = `${import.meta.env.VITE_VECTOR_MAP_URL}/basic/style.json` || 'http://localhost:3650/styles/basic/style.json';
+const TILE_BASE_URL = `${import.meta.env.VITE_RASTER_MAP_URL}/osm-bright-gl-style-master/tiles.json` || 'http://localhost:3650/api/maps/osm-bright-gl-style-master/tiles.json';
+const MAPTILER_STYLE_URL = `${import.meta.env.VITE_VECTOR_MAP_URL}/osm-bright-gl-style-master/style.json` || 'http://localhost:3650/api/maps/osm-bright-gl-style-master/style.json';
 
 const OFFLINE_STYLE = {
   version: 8,
@@ -45,7 +45,7 @@ const SEVERITY_COLORS = {
   Info: '#3b82f6', Low: '#22c55e', Medium: '#eab308', High: '#f97316', Critical: '#ef4444',
 };
 
-export default function MapContainer({ mapData, onObjectClick }) {
+export default function MapContainer({ mapData, onObjectClick, controlKeys, assetTypeFilters = [] }) {
   const mapContainer = useRef(null);
   const mapRef = useRef(null);
   const clusterRef = useRef(null);
@@ -54,6 +54,7 @@ export default function MapContainer({ mapData, onObjectClick }) {
   const [mapReady, setMapReady] = useState(false);
   const [offlineMode, setOfflineMode] = useState(false);
   const [styleError, setStyleError] = useState(false);
+  const [activeAssetType, setActiveAssetType] = useState(null);
   const { center, zoom, layers, setSelectedObject } = useMapStore();
   const { mapMode, projectionMode, setProjectionMode } = useSettingsStore();
 
@@ -184,9 +185,15 @@ export default function MapContainer({ mapData, onObjectClick }) {
     if (!data) return;
 
     const features = [];
-    if (layers.events && data.events?.features) features.push(...data.events.features);
-    if (layers.assets && data.assets?.features) features.push(...data.assets.features);
-    if (layers.devices && data.devices?.features) features.push(...data.devices.features);
+    const categoryEnabled = (category) => !controlKeys || controlKeys.includes(category);
+    if (categoryEnabled('events') && layers.events && data.events?.features) features.push(...data.events.features);
+    if (categoryEnabled('assets') && layers.assets && data.assets?.features) {
+      const assetFeatures = activeAssetType
+        ? data.assets.features.filter((feature) => feature.properties.assetType === activeAssetType)
+        : data.assets.features;
+      features.push(...assetFeatures);
+    }
+    if (categoryEnabled('devices') && layers.devices && data.devices?.features) features.push(...data.devices.features);
     if (features.length === 0) return;
 
     const addMarker = (feature) => {
@@ -253,7 +260,7 @@ export default function MapContainer({ mapData, onObjectClick }) {
     } else {
       features.forEach(addMarker);
     }
-  }, [clearMarkers, layers, onObjectClick, setSelectedObject]);
+  }, [clearMarkers, layers, onObjectClick, setSelectedObject, activeAssetType, controlKeys]);
 
 
   useEffect(() => {
@@ -377,6 +384,10 @@ export default function MapContainer({ mapData, onObjectClick }) {
         onResetNorth={resetNorth}
         projectionMode={projectionMode}
         onToggleProjection={toggleProjectionMode}
+        controlKeys={controlKeys}
+        assetTypeFilters={assetTypeFilters}
+        activeAssetType={activeAssetType}
+        onAssetTypeFilter={setActiveAssetType}
       />
       <MapLegend />
     </div>

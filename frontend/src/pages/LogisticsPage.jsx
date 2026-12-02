@@ -16,6 +16,8 @@ export default function LogisticsPage() {
         assets: payload?.assets || { type: 'FeatureCollection', features: [] },
         devices: { type: 'FeatureCollection', features: [] },
       })}
+      mapEndpoints={{ events: '/events/geojson', assets: '/assets/geojson' }}
+      controlKeys={['events', 'clusters', 'heatmap', 'routes', 'geofences']}
       tableConfig={{
         title: 'Fleet Assets',
         endpoint: '/assets',

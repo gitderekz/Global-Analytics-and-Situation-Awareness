@@ -30,6 +30,8 @@ export default function NetworkPage() {
       chartEndpoint="/analytics/severity"
       chartLabelKey="severity"
       chartValueKey="count"
+      mapEndpoints={{ events: '/events/geojson', devices: '/devices/geojson' }}
+      controlKeys={['events', 'clusters', 'heatmap', 'routes', 'geofences']}
     />
   );
 }
