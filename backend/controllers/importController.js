@@ -107,6 +107,7 @@ const importRoutes = async (items) => {
       name: row.name || `Route ${Date.now()}`,
       assetId: row.assetId ? parseInt(row.assetId, 10) : null,
       status: row.status || 'active',
+      travelMode: row.travelMode || row.mode || 'driving',
     });
     if (points.length) {
       const payload = points.map((point, index) => ({

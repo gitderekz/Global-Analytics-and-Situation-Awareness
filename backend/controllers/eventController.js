@@ -1,10 +1,22 @@
-const { Event, Alert } = require('../models');
+const { Event, Alert, Location, District, City, Region, Country } = require('../models');
 const { success, error } = require('../utils/response');
 const { buildWhere } = require('../services/analyticsService');
 const { buildFeatureCollection } = require('../services/geojsonService');
+const { ensureLocation } = require('../services/locationService');
 
 let io = null;
 exports.setIo = (socketIo) => { io = socketIo; };
+
+const locationInclude = {
+  model: Location,
+  include: [{
+    model: District,
+    include: [{ model: City, include: [{ model: Region, include: [{ model: Country }] }] }],
+  }, {
+    model: City,
+    include: [{ model: Region, include: [{ model: Country }] }],
+  }],
+};
 
 exports.getAll = async (req, res) => {
   try {
@@ -17,6 +29,7 @@ exports.getAll = async (req, res) => {
       limit: parseInt(limit),
       offset,
       order: [['createdAt', 'DESC']],
+      include: [locationInclude],
     });
 
     return success(res, { events: rows, total: count, page: parseInt(page), limit: parseInt(limit) });
@@ -28,7 +41,7 @@ exports.getAll = async (req, res) => {
 exports.getById = async (req, res) => {
   try {
     const event = await Event.findByPk(req.params.id, {
-      include: [{ model: Alert }],
+      include: [{ model: Alert }, locationInclude],
     });
     if (!event) return error(res, 'Event not found', 404);
     return success(res, event);
@@ -39,7 +52,13 @@ exports.getById = async (req, res) => {
 
 exports.create = async (req, res) => {
   try {
-    const event = await Event.create({ ...req.body, createdBy: req.user?.id });
+    const payload = { ...req.body };
+    const locationId = await ensureLocation(payload);
+    if (locationId) payload.locationId = locationId;
+    delete payload.districtId;
+    delete payload.address;
+
+    const event = await Event.create({ ...payload, createdBy: req.user?.id });
     if (io) io.of('/events').emit('event:new', event);
 
     if (['High', 'Critical'].includes(event.severity)) {
@@ -62,7 +81,12 @@ exports.update = async (req, res) => {
   try {
     const event = await Event.findByPk(req.params.id);
     if (!event) return error(res, 'Event not found', 404);
-    await event.update(req.body);
+    const payload = { ...req.body };
+    const locationId = await ensureLocation(payload, event.locationId);
+    if (locationId) payload.locationId = locationId;
+    delete payload.districtId;
+    delete payload.address;
+    await event.update(payload);
     if (io) io.of('/events').emit('event:update', event);
     return success(res, event, 'Event updated');
   } catch (err) {
@@ -85,7 +109,7 @@ exports.remove = async (req, res) => {
 exports.getGeoJSON = async (req, res) => {
   try {
     const where = buildWhere(req.query);
-    const events = await Event.findAll({ where, limit: 10000 });
+    const events = await Event.findAll({ where, limit: 10000, include: [locationInclude] });
     return success(res, buildFeatureCollection(events, 'event'));
   } catch (err) {
     return error(res, err.message, 500);

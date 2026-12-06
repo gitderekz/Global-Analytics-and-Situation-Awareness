@@ -1,0 +1,24 @@
+# Python environment
+.venv/
+__pycache__/
+*.py[cod]
+
+# Downloaded routing data and generated graph tiles
+*.osm
+*.osm.gz
+*.osm.bz2
+*.osm.pbf
+*.pbf
+*.mbtiles
+data/tiles/
+data/tiles.tar
+data/*.json
+!data/.gitkeep
+
+# Build and temporary output
+build/
+dist/
+tmp/
+*.log
+*.tmp
+*.bak

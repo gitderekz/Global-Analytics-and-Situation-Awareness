@@ -41,7 +41,12 @@ services:
       CORS_ORIGIN: http://localhost:5173
       MAP_SERVER_URL: http://maptiler:3650
       REDIS_URL: redis://redis:6379
-      MBTILES_PATH: /app/uploads/mbtiles/tiles.mbtiles
+      ROUTING_ENGINE: ${ROUTING_ENGINE:-valhalla}
+      VALHALLA_URL: ${VALHALLA_URL:-http://host.docker.internal:8002}
+      OSRM_URL: ${OSRM_URL:-http://host.docker.internal:5001}
+      OSRM_FOOT_URL: ${OSRM_FOOT_URL:-http://host.docker.internal:5002}
+      OSRM_BICYCLE_URL: ${OSRM_BICYCLE_URL:-http://host.docker.internal:5003}
+      MBTILES_PATH:
     depends_on:
       mysql:
         condition: service_healthy

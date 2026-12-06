@@ -8,6 +8,7 @@ export default function RoutePlayback({ routeId, assetId, onClose }) {
   const mapRef = useRef(null);
   const markerRef = useRef(null);
   const [route, setRoute] = useState(null);
+  const [resolvedRoute, setResolvedRoute] = useState(null);
   const [points, setPoints] = useState([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -27,8 +28,16 @@ export default function RoutePlayback({ routeId, assetId, onClose }) {
 
         const { data: pointsData } = await api.get(`/admin/route-points?routeId=${routeId}`);
         if (pointsData.success && mounted) {
-          const sorted = (pointsData.data || []).sort((a, b) => a.sequence - b.sequence);
-          setPoints(sorted);
+          const sorted = (pointsData.data.items || pointsData.data || []).sort((a, b) => a.sequence - b.sequence);
+          const travelMode = routeData.data?.travelMode || 'driving';
+          const resolved = await api.post('/analytics/routes/resolve', {
+            mode: travelMode,
+            points: sorted.map((point) => ({ latitude: point.latitude, longitude: point.longitude })),
+          });
+          setResolvedRoute(resolved.data?.data || null);
+          const geometry = resolved.data?.data?.geometry;
+          const lineCoordinates = geometry?.coordinates || sorted.map((point) => [point.longitude, point.latitude]);
+          setPoints(lineCoordinates.map(([longitude, latitude]) => ({ latitude, longitude, sequence: 0 })));
           setCurrentIndex(0);
         }
       } catch (err) {
@@ -48,11 +57,16 @@ export default function RoutePlayback({ routeId, assetId, onClose }) {
   useEffect(() => {
     if (!mapContainer.current || mapRef.current) return;
 
+    const vectorStyle = `${import.meta.env.VITE_VECTOR_MAP_URL || 'http://localhost:3650'}/basic/style.json`;
     mapRef.current = new maplibregl.Map({
       container: mapContainer.current,
-      style: 'https://demotiles.maplibre.org/style.json',
-      center: [0, 0],
-      zoom: 10,
+      style: vectorStyle,
+      center: [20, 0],
+      zoom: 2,
+    });
+    mapRef.current.on('error', () => {
+      if (!mapRef.current) return;
+      mapRef.current.setStyle({ version: 8, sources: {}, layers: [] });
     });
 
     mapRef.current.addControl(new maplibregl.NavigationControl(), 'top-right');
@@ -196,13 +210,25 @@ export default function RoutePlayback({ routeId, assetId, onClose }) {
             </select>
           </div>
           <div className={styles.info}>
+            <span>Mode: {route?.travelMode || 'driving'} • Engine: {resolvedRoute?.engine || 'pending'}</span>
             <span>Point {currentIndex + 1} / {points.length}</span>
+            {resolvedRoute?.distance != null && <span>{(resolvedRoute.distance / 1000).toFixed(2)} km</span>}
+            {resolvedRoute?.duration != null && <span>{Math.round(resolvedRoute.duration / 60)} min</span>}
             {currentPoint && (
               <span>
                 {currentPoint.latitude.toFixed(6)}, {currentPoint.longitude.toFixed(6)}
               </span>
             )}
           </div>
+          {resolvedRoute?.warning && <div className={styles.info}>{resolvedRoute.warning}</div>}
+          {resolvedRoute?.instructions?.length > 0 && (
+            <div className={styles.info}>
+              <strong>Directions:</strong>{' '}
+              {resolvedRoute.instructions.slice(0, 8).map((instruction, index) => (
+                <span key={index}>{instruction.text}{index < Math.min(resolvedRoute.instructions.length, 8) - 1 ? ' • ' : ''}</span>
+              ))}
+            </div>
+          )}
           <div className={styles.progressBar}>
             <div className={styles.progress} style={{ width: `${progress}%` }} />
           </div>

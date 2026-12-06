@@ -1,0 +1,32 @@
+# Downloaded OpenStreetMap data
+*.osm
+*.osm.gz
+*.osm.bz2
+*.osm.pbf
+*.pbf
+
+# Generated OSRM graphs, compiled binaries, and build output
+bin/
+data/**/*.osrm*
+data/**/*.mldgr
+data/**/*.tld
+data/**/*.tls
+data/**/*.properties
+build/
+
+# OSRM extraction temporaries
+data/**/osrm-extract-*/*.records
+data/**/osrm-extract-*/*
+
+# Common native build caches
+CMakeFiles/
+CMakeCache.txt
+*.ninja
+*.o
+*.a
+*.so
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak

@@ -4,6 +4,7 @@ export const useSettingsStore = create((set) => ({
   theme: localStorage.getItem('theme') || 'dark',
   language: 'en',
   mapMode: localStorage.getItem('mapMode') || 'offline',
+  routeProvider: localStorage.getItem('routeProvider') || 'valhalla',
   highContrast: localStorage.getItem('highContrast') === 'true',
   reducedMotion: localStorage.getItem('reducedMotion') === 'true',
   fontSize: localStorage.getItem('fontSize') || 'normal',
@@ -22,6 +23,11 @@ export const useSettingsStore = create((set) => ({
   setMapMode: (mapMode) => {
     localStorage.setItem('mapMode', mapMode);
     set({ mapMode });
+  },
+
+  setRouteProvider: (routeProvider) => {
+    localStorage.setItem('routeProvider', routeProvider);
+    set({ routeProvider });
   },
 
   projectionMode: localStorage.getItem('projectionMode') || 'mercator',

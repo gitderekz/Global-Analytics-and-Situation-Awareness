@@ -155,63 +155,57 @@ const normalizeCoordinates = (latitude, longitude) => {
  * Converts an individual item into a GeoJSON Point Feature.
  */
 const toFeature = (item, type) => {
-  if (!item) return null;
+  const location = item.Location || null;
+  const district = location?.District || null;
+  const city = district?.City || location?.City || null;
+  const region = city?.Region || location?.Region || null;
+  const country = region?.Country || location?.Country || null;
 
-  try {
-    const coordinates = normalizeCoordinates(
-      item.latitude,
-      item.longitude
-    );
+  const lat = parseFloat(item.latitude ?? location?.latitude ?? district?.latitude ?? city?.latitude);
+  const lng = parseFloat(item.longitude ?? location?.longitude ?? district?.longitude ?? city?.longitude);
+  if (isNaN(lat) || isNaN(lng)) return null;
 
-    const [lng, lat] = coordinates;
+  return {
+    type: 'Feature',
 
-    return {
-      type: 'Feature',
+    geometry: {
+      type: 'Point',
+      coordinates: [lng, lat],
+    },
 
-      geometry: {
-        type: 'Point',
-        coordinates,
-      },
+    properties: {
+      id: item.id,
+      type,
+      name: item.title || item.name || item.deviceId || 'Unnamed',
+      status: item.status,
+      severity: item.severity,
+      eventType: item.eventType,
+      assetType: item.assetType,
+      deviceType: item.deviceType,
 
-      properties: {
-        id: item.id,
-        type,
-        name: item.title || item.name || item.deviceId || 'Unnamed',
-        status: item.status,
-        severity: item.severity,
-        eventType: item.eventType,
-        assetType: item.assetType,
-        deviceType: item.deviceType,
+      // Derived from Location hierarchy.
+      district: district?.name || item.district || '',
+      city: item.city || city?.name || '',
+      region: item.region || region?.name || '',
+      country: item.country || country?.name || '',
+      address: location?.address || item.address || '',
 
-        city: item.city || '',
-        country: item.country || '',
+      // Keep application properties in their conventional order.
+      latitude: lat,
+      longitude: lng,
 
-        // Keep application properties in their conventional order.
-        latitude: lat,
-        longitude: lng,
+      color:
+        severityColor[item.severity] ||
+        statusColor[item.status] ||
+        '#3b82f6',
 
-        color:
-          severityColor[item.severity] ||
-          statusColor[item.status] ||
-          '#3b82f6',
-
-        metadata: item.metadata || {},
-
-        timestamp:
-          item.createdAt ||
-          item.lastSeen ||
-          item.timestamp ||
-          null,
-      },
-    };
-  } catch (error) {
-    console.warn(
-      `Skipping invalid geographic feature (ID: ${item.id}):`,
-      error.message
-    );
-
-    return null;
-  }
+      metadata: item.metadata || {},
+      speed: item.speed,
+      heading: item.heading,
+      altitude: item.altitude,
+      timestamp: item.createdAt || item.lastSeen || item.timestamp,
+    },
+  };
 };
 
 /**

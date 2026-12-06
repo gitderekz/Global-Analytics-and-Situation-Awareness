@@ -67,7 +67,8 @@ const start = async () => {
     await db.sequelize.authenticate();
     logger.info('Database connected');
 
-    await db.sequelize.sync({ alter: process.env.NODE_ENV === 'developmentEE' });
+    const syncAlter = process.env.DB_SYNC_ALTER === 'true';
+    await db.sequelize.sync(syncAlter ? { alter: true } : {});
     logger.info('Database synced');
     await mbtilesService.initializeMbtiles();
     await initJobs();

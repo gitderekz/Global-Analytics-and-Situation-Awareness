@@ -51,12 +51,12 @@ export default function DataTable({ columns = [], data = [], onRowClick, searcha
           <tbody>
             {rows.map((row, i) => (
               <tr
-                key={row.id ?? i}
+                key={row.id != null ? `row-${row.id}-${i}` : `placeholder-row-${i}`}
                 onClick={() => onRowClick?.(row)}
                 className={`${onRowClick ? styles.clickable : ''} ${isPlaceholder ? styles.placeholderRow : ''}`}
               >
-                {columns.map((col) => (
-                  <td key={col.key}>{col.render ? col.render(row) : String(row[col.key] ?? '')}</td>
+                {columns.map((col, columnIndex) => (
+                  <td key={`row-${i}-col-${columnIndex}-${col.key}`}>{col.render ? col.render(row) : String(row[col.key] ?? '')}</td>
                 ))}
               </tr>
             ))}

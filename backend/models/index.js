@@ -85,8 +85,8 @@ db.Asset.belongsTo(db.Location, { foreignKey: 'locationId' });
 db.Location.hasMany(db.Device, { foreignKey: 'locationId' });
 db.Device.belongsTo(db.Location, { foreignKey: 'locationId' });
 
-db.Event.hasMany(db.Alert, { foreignKey: 'eventId' });
-db.Alert.belongsTo(db.Event, { foreignKey: 'eventId' });
+db.Location.hasMany(db.Alert, { foreignKey: 'locationId' });
+db.Alert.belongsTo(db.Location, { foreignKey: 'locationId' });
 
 db.User.hasMany(db.Alert, { foreignKey: 'acknowledgedBy', as: 'acknowledgedAlerts' });
 db.Alert.belongsTo(db.User, { foreignKey: 'acknowledgedBy', as: 'acknowledgedByUser' });
@@ -114,6 +114,18 @@ db.Notification.belongsTo(db.User, { foreignKey: 'userId' });
 
 db.User.hasMany(db.Report, { foreignKey: 'generatedBy' });
 db.Report.belongsTo(db.User, { foreignKey: 'generatedBy' });
+
+db.Location.hasMany(db.Threat, { foreignKey: 'locationId' });
+db.Threat.belongsTo(db.Location, { foreignKey: 'locationId' });
+
+db.Location.hasMany(db.Transaction, { foreignKey: 'locationId' });
+db.Transaction.belongsTo(db.Location, { foreignKey: 'locationId' });
+
+db.Location.hasMany(db.Geofence, { foreignKey: 'locationId' });
+db.Geofence.belongsTo(db.Location, { foreignKey: 'locationId' });
+
+db.Event.hasMany(db.Alert, { foreignKey: 'eventId' });
+db.Alert.belongsTo(db.Event, { foreignKey: 'eventId' });
 
 db.sequelize = sequelize;
 db.Sequelize = Sequelize;

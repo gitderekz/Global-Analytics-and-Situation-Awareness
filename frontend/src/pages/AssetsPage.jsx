@@ -26,6 +26,14 @@ export default function AssetsPage() {
           { key: 'name', label: 'Name' },
           { key: 'assetType', label: 'Type' },
           { key: 'status', label: 'Status' },
+          { key: 'location', label: 'Location', render: (row) => {
+            const location = row.Location;
+            const district = location?.District?.name;
+            const city = location?.District?.City?.name || location?.City?.name;
+            const region = location?.District?.City?.Region?.name || location?.Region?.name;
+            const country = location?.District?.City?.Region?.Country?.name || location?.Country?.name;
+            return [district, city, region, country].filter(Boolean).join(' • ') || '—';
+          }},
           { key: 'speed', label: 'Speed', render: (row) => row.speed ? `${row.speed} km/h` : '—' },
         ],
       }}

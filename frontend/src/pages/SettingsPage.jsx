@@ -8,6 +8,8 @@ export default function SettingsPage() {
   const [mbtilesStatus, setMbtilesStatus] = useState(null);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [routingStatus, setRoutingStatus] = useState(null);
+  const [routingLoading, setRoutingLoading] = useState(false);
 
   const loadMbtilesStatus = async () => {
     setCheckingStatus(true);
@@ -22,8 +24,24 @@ export default function SettingsPage() {
     }
   };
 
+  const loadRoutingStatus = async () => {
+    setRoutingLoading(true);
+    try {
+      const { data } = await api.get('/analytics/routing-provider');
+      if (data.success) {
+        setRoutingStatus(data.data);
+        settings.setRouteProvider(data.data.provider);
+      }
+    } catch (_) {
+      setRoutingStatus(null);
+    } finally {
+      setRoutingLoading(false);
+    }
+  };
+
   useEffect(() => {
     loadMbtilesStatus();
+    loadRoutingStatus();
   }, []);
 
   return (
@@ -154,6 +172,40 @@ export default function SettingsPage() {
               Seed Demo Data
             </button>
           </div>
+        </div>
+      </div>
+      <div className={styles.section}>
+        <h3>Routes Provider</h3>
+        <div className={styles.field}>
+          <label htmlFor="route-provider">Routing Engine</label>
+          <select
+            id="route-provider"
+            value={settings.routeProvider}
+            onChange={async (e) => {
+              const provider = e.target.value;
+              settings.setRouteProvider(provider);
+              setRoutingLoading(true);
+              try {
+                await api.put('/analytics/routing-provider', { provider });
+                await loadRoutingStatus();
+              } catch (_) {
+                setRoutingLoading(false);
+              }
+            }}
+          >
+            <option value="valhalla">Valhalla — localhost:8002</option>
+            <option value="osrm">OSRM — localhost:5001</option>
+          </select>
+        </div>
+        <div className={styles.statusCard}>
+          <p><strong>Selected provider:</strong> {routingStatus?.provider || settings.routeProvider}</p>
+          <p><strong>Valhalla:</strong> {routingLoading ? 'Checking...' : routingStatus?.valhallaAvailable ? 'Available' : 'Unavailable'}</p>
+          <p><strong>OSRM Driving:</strong> {routingLoading ? 'Checking...' : routingStatus?.osrmAvailable ? 'Available' : 'Unavailable'}</p>
+          <p><strong>OSRM Walking:</strong> {routingLoading ? 'Checking...' : routingStatus?.osrmFootAvailable ? 'Available' : 'Unavailable'}</p>
+          <p><strong>OSRM Bicycle:</strong> {routingLoading ? 'Checking...' : routingStatus?.osrmBicycleAvailable ? 'Available' : 'Unavailable'}</p>
+          <button type="button" className={styles.actionButton} onClick={loadRoutingStatus} disabled={routingLoading}>
+            Refresh Routing Status
+          </button>
         </div>
       </div>
       <div className={styles.section}>

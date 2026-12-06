@@ -6,7 +6,7 @@ import styles from './AdminPage.module.css';
 
 const ENTITY_ORDER = [
   'events', 'assets', 'devices', 'alerts', 'threats', 'transactions',
-  'geofences', 'routes', 'continents', 'countries', 'regions', 'cities',
+  'geofences', 'routes', 'continents', 'countries', 'regions', 'cities', 'districts',
   'users', 'settings', 'sensor-readings', 'notifications',
 ];
 

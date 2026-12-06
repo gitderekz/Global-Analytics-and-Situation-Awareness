@@ -15,5 +15,8 @@ router.get('/fraud', authenticate, analyticsController.getFraudAnalytics);
 router.get('/time-series', authenticate, analyticsController.getTimeSeries);
 router.get('/search', authenticate, analyticsController.search);
 router.get('/map-data', authenticate, analyticsController.getMapData);
+router.post('/routes/resolve', authenticate, analyticsController.resolveRoute);
+router.get('/routing-provider', authenticate, analyticsController.getRoutingProvider);
+router.put('/routing-provider', authenticate, analyticsController.setRoutingProvider);
 
 module.exports = router;

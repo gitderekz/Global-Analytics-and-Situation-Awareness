@@ -15,6 +15,7 @@ export default function CRUDPanel({ entityKey, schema, canWrite, canDelete }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [showGeofenceEditor, setShowGeofenceEditor] = useState(false);
+  const [districts, setDistricts] = useState([]);
 
   const { user } = useAuthStore();
   const role = user?.Role?.name || user?.role || 'Viewer';
@@ -24,13 +25,21 @@ export default function CRUDPanel({ entityKey, schema, canWrite, canDelete }) {
     return field.roles.includes(role);
   });
 
+  useEffect(() => {
+    api.get('/geography/districts')
+      .then(({ data }) => {
+        if (data.success) setDistricts(data.data || []);
+      })
+      .catch(() => setDistricts([]));
+  }, []);
+
   const fetchItems = useCallback(async () => {
     setLoading(true);
     try {
       const { data } = await api.get(endpoint, { params: { search, limit: 100 } });
       if (data.success) {
         const body = data.data;
-        setItems(body.items || body.events || body.assets || body.devices || body.alerts || body.threats || body.transactions || body.geofences || body.routes || body.countries || body.continents || body.regions || body.cities || body.users || body.settings || body.notifications || []);
+        setItems(body.items || body.events || body.assets || body.devices || body.alerts || body.threats || body.transactions || body.geofences || body.routes || body.countries || body.continents || body.regions || body.cities || body.districts || body.users || body.settings || body.notifications || []);
         setTotal(body.total || 0);
       }
     } catch (err) {
@@ -56,7 +65,13 @@ export default function CRUDPanel({ entityKey, schema, canWrite, canDelete }) {
   const openEdit = (row) => {
     const editForm = {};
     visibleFields.forEach((f) => {
-      editForm[f.key] = row[f.key] ?? (f.type === 'checkbox' ? false : '');
+      if (f.key === 'districtId') {
+        editForm[f.key] = row.Location?.districtId ?? row.districtId ?? '';
+      } else if (f.key === 'address') {
+        editForm[f.key] = row.Location?.address ?? row.address ?? '';
+      } else {
+        editForm[f.key] = row[f.key] ?? (f.type === 'checkbox' ? false : '');
+      }
     });
     setForm({ ...editForm, id: row.id });
     setModal('edit');
@@ -148,6 +163,16 @@ export default function CRUDPanel({ entityKey, schema, canWrite, canDelete }) {
                       onChange={(e) => setForm({ ...form, [field.key]: e.target.value })}
                       rows={3}
                     />
+                  ) : field.type === 'district' ? (
+                    <select
+                      value={form[field.key] ?? ''}
+                      onChange={(e) => setForm({ ...form, [field.key]: e.target.value === '' ? '' : parseInt(e.target.value) })}
+                    >
+                      <option value="">Select district</option>
+                      {districts.map((district) => (
+                        <option key={district.id} value={district.id}>{district.name}</option>
+                      ))}
+                    </select>
                   ) : field.type === 'select' ? (
                     <select
                       value={form[field.key] ?? ''}

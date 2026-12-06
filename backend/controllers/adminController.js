@@ -3,6 +3,7 @@ const db = require('../models');
 const { createCrudController } = require('../utils/crudFactory');
 const { success, error } = require('../utils/response');
 const { buildFeatureCollection, buildLineString, buildPolygon } = require('../services/geojsonService');
+const { calculateRoute } = require('../services/routingService');
 
 const userController = createCrudController(db.User, {
   name: 'User',
@@ -35,6 +36,8 @@ exports.getSchema = (req, res) => {
         { key: 'country', label: 'Country', type: 'text' },
         { key: 'region', label: 'Region', type: 'text' },
         { key: 'city', label: 'City', type: 'text' },
+        { key: 'districtId', label: 'District', type: 'district' },
+        { key: 'address', label: 'Address', type: 'text' },
       ],
     },
     assets: {
@@ -49,6 +52,8 @@ exports.getSchema = (req, res) => {
         { key: 'speed', label: 'Speed', type: 'number' },
         { key: 'heading', label: 'Heading', type: 'number' },
         { key: 'altitude', label: 'Altitude', type: 'number' },
+        { key: 'districtId', label: 'District', type: 'district' },
+        { key: 'address', label: 'Address', type: 'text' },
       ],
     },
     devices: {
@@ -60,6 +65,8 @@ exports.getSchema = (req, res) => {
         { key: 'status', label: 'Status', type: 'select', options: ['online', 'offline', 'maintenance', 'error'] },
         { key: 'latitude', label: 'Latitude', type: 'number' },
         { key: 'longitude', label: 'Longitude', type: 'number' },
+        { key: 'districtId', label: 'District', type: 'district' },
+        { key: 'address', label: 'Address', type: 'text' },
       ],
     },
     alerts: {
@@ -70,6 +77,8 @@ exports.getSchema = (req, res) => {
         { key: 'severity', label: 'Severity', type: 'select', options: ['Info', 'Low', 'Medium', 'High', 'Critical'] },
         { key: 'status', label: 'Status', type: 'select', options: ['New', 'Acknowledged', 'In Progress', 'Resolved'] },
         { key: 'eventId', label: 'Event ID', type: 'number' },
+        { key: 'districtId', label: 'District', type: 'district' },
+        { key: 'address', label: 'Address', type: 'text' },
       ],
     },
     threats: {
@@ -82,6 +91,8 @@ exports.getSchema = (req, res) => {
         { key: 'severity', label: 'Severity', type: 'select', options: ['Info', 'Low', 'Medium', 'High', 'Critical'] },
         { key: 'status', label: 'Status', type: 'select', options: ['active', 'mitigated', 'resolved'] },
         { key: 'eventId', label: 'Event ID', type: 'number' },
+        { key: 'districtId', label: 'District', type: 'district' },
+        { key: 'address', label: 'Address', type: 'text' },
       ],
     },
     transactions: {
@@ -94,6 +105,8 @@ exports.getSchema = (req, res) => {
         { key: 'status', label: 'Status', type: 'select', options: ['pending', 'approved', 'flagged', 'blocked'] },
         { key: 'latitude', label: 'Latitude', type: 'number' },
         { key: 'longitude', label: 'Longitude', type: 'number' },
+        { key: 'districtId', label: 'District', type: 'district' },
+        { key: 'address', label: 'Address', type: 'text' },
       ],
     },
     geofences: {
@@ -103,6 +116,8 @@ exports.getSchema = (req, res) => {
         { key: 'type', label: 'Type', type: 'select', options: ['Circle', 'Polygon', 'Rectangle'] },
         { key: 'description', label: 'Description', type: 'textarea' },
         { key: 'active', label: 'Active', type: 'checkbox' },
+        { key: 'districtId', label: 'District', type: 'district' },
+        { key: 'address', label: 'Address', type: 'text' },
       ],
     },
     routes: {
@@ -110,6 +125,7 @@ exports.getSchema = (req, res) => {
       fields: [
         { key: 'name', label: 'Name', type: 'text' },
         { key: 'assetId', label: 'Asset ID', type: 'number' },
+        { key: 'travelMode', label: 'Travel Mode', type: 'select', options: ['driving', 'walking', 'cycling', 'motorcycle', 'aircraft', 'ship', 'train'] },
         { key: 'status', label: 'Status', type: 'select', options: ['active', 'completed', 'planned'] },
       ],
     },
@@ -144,6 +160,15 @@ exports.getSchema = (req, res) => {
       fields: [
         { key: 'name', label: 'Name', type: 'text', required: true },
         { key: 'regionId', label: 'Region ID', type: 'number' },
+        { key: 'latitude', label: 'Latitude', type: 'number' },
+        { key: 'longitude', label: 'Longitude', type: 'number' },
+      ],
+    },
+    districts: {
+      label: 'Districts', endpoint: '/admin/districts',
+      fields: [
+        { key: 'name', label: 'Name', type: 'text', required: true },
+        { key: 'cityId', label: 'City ID', type: 'number', required: true },
         { key: 'latitude', label: 'Latitude', type: 'number' },
         { key: 'longitude', label: 'Longitude', type: 'number' },
       ],
@@ -219,9 +244,26 @@ exports.getRoutesGeoJSON = async (req, res) => {
     });
     const features = [];
     for (const route of routes) {
-      const points = route.RoutePoints || [];
+      const points = (route.RoutePoints || []).slice().sort((a, b) => a.sequence - b.sequence);
       if (points.length >= 2) {
-        features.push(buildLineString(points, { id: route.id, name: route.name, status: route.status }));
+        const resolved = await calculateRoute(points, route.travelMode || 'driving');
+        if (resolved.geometry) {
+          features.push({
+            type: 'Feature',
+            geometry: resolved.geometry,
+            properties: {
+              id: route.id,
+              name: route.name,
+              status: route.status,
+              travelMode: route.travelMode || 'driving',
+              engine: resolved.engine,
+              distance: resolved.distance,
+              duration: resolved.duration,
+              warning: resolved.warning || '',
+              instructions: resolved.instructions || [],
+            },
+          });
+        }
       }
     }
     const assetTracks = await db.AssetTrack.findAll({

@@ -203,3 +203,29 @@ Desktop.ini
 
 # Application specific
 # Add any project-specific files or directories to ignore here
+
+# Independent local routing engines
+/Valhalla/.venv/
+/Valhalla/data/tiles/
+/Valhalla/data/*.osm*
+/Valhalla/data/*.pbf
+/Valhalla/data/tiles.tar
+/Valhalla/data/valhalla.json
+/OSRM/bin/
+/OSRM/data/**/*.pbf
+/OSRM/data/**/*.osm*
+/OSRM/data/**/region.osrm*
+/OSRM/**/build/
+/OSRM/**/.cache/
+
+# Routing graph/build artifacts
+*.osm.pbf
+*.osrm*
+*.tiles.tar
+
+# OSRM extraction temp graph files
+/OSRM/data/**/osrm-extract-*//
+/OSRM/data/**/records
+
+# Generated backend exports
+/backend/uploads/exports/*

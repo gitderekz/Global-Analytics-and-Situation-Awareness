@@ -55,8 +55,29 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
   const [offlineMode, setOfflineMode] = useState(false);
   const [styleError, setStyleError] = useState(false);
   const [activeAssetType, setActiveAssetType] = useState(null);
+  const [routePlannerOpen, setRoutePlannerOpen] = useState(false);
+  const [routeMode, setRouteMode] = useState(localStorage.getItem('routeMode') || 'driving');
+  const [routeOrigin, setRouteOrigin] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('routeOrigin')) || { latitude: '-6.7924', longitude: '39.2083' }; }
+    catch (_) { return { latitude: '-6.7924', longitude: '39.2083' }; }
+  });
+  const [routeDestination, setRouteDestination] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('routeDestination')) || { latitude: '-6.8161', longitude: '39.2695' }; }
+    catch (_) { return { latitude: '-6.8161', longitude: '39.2695' }; }
+  });
+  const [routeResult, setRouteResult] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('customRouteResult')) || null; }
+    catch (_) { return null; }
+  });
+  const [customRouteGeoJSON, setCustomRouteGeoJSON] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('customRouteGeoJSON')) || null; }
+    catch (_) { return null; }
+  });
   const { center, zoom, layers, setSelectedObject } = useMapStore();
-  const { mapMode, projectionMode, setProjectionMode } = useSettingsStore();
+  const { mapMode, projectionMode, setProjectionMode, routeProvider } = useSettingsStore();
+  const mapDataRef = useRef(mapData);
+
+  useEffect(() => { mapDataRef.current = mapData; }, [mapData]);
 
   const clearMarkers = useCallback(() => {
     markersRef.current.forEach((m) => m.remove());
@@ -119,6 +140,7 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
           layout: { 'line-cap': 'round', 'line-join': 'round' },
         },
       ], data.data);
+      attachRouteInteractions(map);
       layersLoadedRef.current.routes = true;
     } catch (err) {
       console.warn('Routes load failed:', err);
@@ -158,13 +180,14 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
   const resetNorth = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (typeof map.resetNorth === 'function') {
-      map.resetNorth({ duration: 1000 });
-    } else if (typeof map.easeTo === 'function') {
-      map.easeTo({ bearing: 0, pitch: 0, duration: 1000 });
-    } else if (typeof map.rotateTo === 'function') {
-      map.rotateTo(0, { duration: 1000 });
-      if (typeof map.setPitch === 'function') map.setPitch(0);
+
+    const bearing = typeof map.getBearing === 'function' ? map.getBearing() : 0;
+    const pitch = typeof map.getPitch === 'function' ? map.getPitch() : 0;
+
+    if (Math.abs(bearing) > 0.1) {
+      map.easeTo({ bearing: 0, pitch: 0, duration: 900 });
+    } else {
+      map.easeTo({ bearing: 0, pitch: pitch < 10 ? 55 : 0, duration: 900 });
     }
   }, []);
 
@@ -172,11 +195,8 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
     const map = mapRef.current;
     const nextMode = projectionMode === 'globe' ? 'mercator' : 'globe';
     setProjectionMode(nextMode);
-    if (!map) return;
-    if (typeof map.setProjection === 'function') {
+    if (map && typeof map.setProjection === 'function') {
       map.setProjection({ name: nextMode });
-    } else if (typeof map.setStyle === 'function') {
-      map.setStyle(map.getStyle());
     }
   }, [projectionMode, setProjectionMode]);
 
@@ -205,11 +225,22 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
       el.style.boxShadow = `0 0 8px ${color}80`;
       if (feature.properties.severity === 'Critical') el.classList.add(styles.pulse);
 
+      const locationParts = [
+        feature.properties.district,
+        feature.properties.city,
+        feature.properties.region,
+        feature.properties.country,
+      ].filter(Boolean);
+      const movementDetails = feature.properties.type === 'asset'
+        ? `<div style="color:#b8c4d6; margin-top:3px;">Speed: ${feature.properties.speed ?? '—'} • Heading: ${feature.properties.heading ?? '—'}</div>`
+        : '';
       const tooltipHtml = `
-        <div style="min-width:180px; max-width:220px; font-size:12px; line-height:1.5; color:#e5eefb;">
-          <div style="font-weight:700; margin-bottom:4px;">${feature.properties.name || 'Unknown event'}</div>
-          <div>${feature.properties.eventType || feature.properties.type || 'Event'}</div>
-          <div style="color:#a9b9cf; margin-top:3px;">${feature.properties.city || 'Unknown city'} • ${feature.properties.country || 'Unknown country'}</div>
+        <div style="min-width:180px; max-width:240px; font-size:12px; line-height:1.5; color:#e5eefb;">
+          <div style="font-weight:700; margin-bottom:4px;">${feature.properties.name || 'Unknown location'}</div>
+          <div>${feature.properties.eventType || feature.properties.assetType || feature.properties.deviceType || feature.properties.type || 'Location'}</div>
+          <div style="color:#a9b9cf; margin-top:3px;">${locationParts.join(' • ') || feature.properties.address || 'Location not assigned'}</div>
+          ${feature.properties.address ? `<div style="color:#a9b9cf;">${feature.properties.address}</div>` : ''}
+          ${movementDetails}
           <div style="margin-top:3px; color:#b8c4d6;">${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}</div>
         </div>
       `;
@@ -262,6 +293,173 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
     }
   }, [clearMarkers, layers, onObjectClick, setSelectedObject, activeAssetType, controlKeys]);
 
+  const routePopupRef = useRef(null);
+  const coordinatePopupRef = useRef(null);
+  const routeEventsRef = useRef([]);
+  const routeOriginMarkerRef = useRef(null);
+  const routeDestinationMarkerRef = useRef(null);
+
+  const clearRouteEndpointMarkers = useCallback(() => {
+    routeOriginMarkerRef.current?.remove();
+    routeDestinationMarkerRef.current?.remove();
+    routeOriginMarkerRef.current = null;
+    routeDestinationMarkerRef.current = null;
+  }, []);
+
+  const drawRouteEndpointMarkers = useCallback((map) => {
+    clearRouteEndpointMarkers();
+    const origin = [parseFloat(routeOrigin.longitude), parseFloat(routeOrigin.latitude)];
+    const destination = [parseFloat(routeDestination.longitude), parseFloat(routeDestination.latitude)];
+    if (!origin.every(Number.isFinite) || !destination.every(Number.isFinite)) return;
+
+    const modeIcons = {
+      walking: '🚶',
+      driving: '🚗',
+      train: '🚆',
+      aircraft: '✈️',
+      cycling: '🚲',
+      motorcycle: '🏍️',
+      ship: '🚢',
+    };
+
+    const originEl = document.createElement('div');
+    originEl.className = styles.routeOriginMarker;
+    originEl.innerHTML = `<div class="${styles.routeOriginIcon}">${modeIcons[routeMode] || '📍'}</div>`;
+    originEl.title = `Route Origin • ${routeMode}`;
+
+    const destinationEl = document.createElement('div');
+    destinationEl.className = styles.routeDestinationMarker;
+    destinationEl.innerHTML = `<div class="${styles.routeDestinationPin}"><span></span></div>`;
+    destinationEl.title = 'Route Destination';
+
+    routeOriginMarkerRef.current = new maplibregl.Marker({ element: originEl }).setLngLat(origin).addTo(map);
+    routeDestinationMarkerRef.current = new maplibregl.Marker({ element: destinationEl }).setLngLat(destination).addTo(map);
+  }, [routeOrigin, routeDestination, clearRouteEndpointMarkers, routeMode]);
+
+  const attachRouteInteractions = useCallback((map) => {
+    routeEventsRef.current.forEach(({ type, layer, handler }) => {
+      if (map.getLayer(layer)) map.off(type, layer, handler);
+    });
+    routeEventsRef.current = [];
+
+    const layerIds = ['routes-layer', 'custom-route-layer'].filter((id) => map.getLayer(id));
+    if (!layerIds.length) return;
+
+    if (routePopupRef.current) routePopupRef.current.remove();
+    const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false, offset: 12, className: 'route-marker-popup' }).setMaxWidth('260px');
+    routePopupRef.current = popup;
+
+    const events = [];
+    layerIds.forEach((layerId) => {
+      const enter = () => { map.getCanvas().style.cursor = 'pointer'; };
+      const leave = () => { map.getCanvas().style.cursor = ''; popup.remove(); };
+      const move = (e) => {
+        const features = map.queryRenderedFeatures(e.point, { layers: [layerId] });
+        if (!features.length) return;
+        const properties = features[0].properties || {};
+        const distance = properties.distance != null ? `${(Number(properties.distance) / 1000).toFixed(2)} km` : '';
+        const duration = properties.duration != null ? `${Math.round(Number(properties.duration) / 60)} min` : '';
+        popup.setLngLat(e.lngLat).setHTML(`
+          <div style="font-size:12px;line-height:1.5;color:#e5eefb">
+            <div style="font-weight:700;margin-bottom:3px">${properties.name || 'Route'}</div>
+            ${properties.mode ? `<div>Mode: ${properties.mode}</div>` : ''}
+            ${properties.provider || properties.engine ? `<div>Provider: ${properties.provider || properties.engine}</div>` : ''}
+            ${distance || duration ? `<div>${[distance, duration].filter(Boolean).join(' • ')}</div>` : ''}
+            ${properties.status ? `<div>Status: ${properties.status}</div>` : ''}
+          </div>`).addTo(map);
+      };
+      const click = (e) => {
+        const features = map.queryRenderedFeatures(e.point, { layers: [layerId] });
+        if (!features.length) return;
+        const properties = features[0].properties || {};
+        const distance = properties.distance != null ? `${(Number(properties.distance) / 1000).toFixed(2)} km` : 'Not available';
+        const duration = properties.duration != null ? `${Math.round(Number(properties.duration) / 60)} min` : 'Not available';
+        popup.setLngLat(e.lngLat).setHTML(`
+          <div style="min-width:200px;font-size:12px;line-height:1.6;color:#e5eefb">
+            <div style="font-weight:700;font-size:13px;margin-bottom:4px">${properties.name || 'Route'}</div>
+            <div>Mode: ${properties.mode || 'driving'}</div>
+            <div>Provider: ${properties.provider || properties.engine || 'routing engine'}</div>
+            <div>Distance: ${distance}</div>
+            <div>Duration: ${duration}</div>
+            ${properties.status ? `<div>Status: ${properties.status}</div>` : ''}
+          </div>`).addTo(map);
+      };
+
+      map.on('mouseenter', layerId, enter);
+      map.on('mousemove', layerId, move);
+      map.on('mouseleave', layerId, leave);
+      map.on('click', layerId, click);
+      events.push(
+        { type: 'mouseenter', layer: layerId, handler: enter },
+        { type: 'mousemove', layer: layerId, handler: move },
+        { type: 'mouseleave', layer: layerId, handler: leave },
+        { type: 'click', layer: layerId, handler: click },
+      );
+    });
+    routeEventsRef.current = events;
+  }, []);
+
+  const resolveAndDrawRoute = useCallback(async () => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    try {
+      const { data } = await api.post('/analytics/routes/resolve', {
+        mode: routeMode,
+        points: [
+          { latitude: parseFloat(routeOrigin.latitude), longitude: parseFloat(routeOrigin.longitude) },
+          { latitude: parseFloat(routeDestination.latitude), longitude: parseFloat(routeDestination.longitude) },
+        ],
+      });
+      if (!data.success || !data.data?.geometry) return;
+
+      setRouteResult(data.data);
+      const geojson = {
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          geometry: data.data.geometry,
+          properties: { name: 'Custom Route', mode: routeMode, provider: data.data.engine, distance: data.data.distance, duration: data.data.duration },
+        }],
+      };
+
+      setCustomRouteGeoJSON(geojson);
+      upsertGeoJSONLayer(map, 'custom-route-source', [{
+        id: 'custom-route-layer',
+        type: 'line',
+        source: 'custom-route-source',
+        paint: { 'line-color': '#38bdf8', 'line-width': 5, 'line-opacity': 0.95 },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+      }], geojson);
+
+      attachRouteInteractions(map);
+      drawRouteEndpointMarkers(map);
+
+      const coordinates = data.data.geometry.coordinates || [];
+      if (coordinates.length >= 2) {
+        const bounds = new maplibregl.LngLatBounds();
+        coordinates.forEach(([lng, lat]) => bounds.extend([lng, lat]));
+        map.fitBounds(bounds, { padding: 70, duration: 1000 });
+      }
+    } catch (err) {
+      console.warn('Route resolution failed:', err);
+    }
+  }, [routeMode, routeOrigin, routeDestination, upsertGeoJSONLayer, attachRouteInteractions, drawRouteEndpointMarkers]);
+
+  const clearCustomRoute = useCallback(() => {
+    const map = mapRef.current;
+    if (map) {
+      if (map.getLayer('custom-route-layer')) map.removeLayer('custom-route-layer');
+      if (map.getSource('custom-route-source')) map.removeSource('custom-route-source');
+    }
+    clearRouteEndpointMarkers();
+    if (routePopupRef.current) routePopupRef.current.remove();
+    if (coordinatePopupRef.current) coordinatePopupRef.current.remove();
+    setCustomRouteGeoJSON(null);
+    setRouteResult(null);
+    localStorage.removeItem('customRouteGeoJSON');
+    localStorage.removeItem('customRouteResult');
+  }, [clearRouteEndpointMarkers]);
 
   useEffect(() => {
     if (mapRef.current || !mapContainer.current) return;
@@ -286,7 +484,7 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
       setMapReady(true);
     });
 
-    map.on('moveend', () => { if (mapData) renderMarkers(map, mapData); });
+    map.on('moveend', () => { });
 
     map.on('error', (e) => {
       if (mapMode === 'osm') {
@@ -314,7 +512,6 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
   useEffect(() => {
     if (!mapRef.current) return;
     const map = mapRef.current;
-    clearMarkers();
 
     if (mapMode === 'osm') {
       setOfflineMode(false);
@@ -323,17 +520,122 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
 
     const nextStyle = mapMode === 'osm' ? OSM_STYLE : mapMode === 'maptiler' ? MAPTILER_STYLE_URL : OFFLINE_STYLE;
     map.setStyle(nextStyle);
-    if (typeof map.setProjection === 'function') {
-      map.setProjection({ name: projectionMode });
-    }
     map.once('styledata', () => {
-      if (mapData) renderMarkers(map, mapData);
+      if (mapDataRef.current) renderMarkers(map, mapDataRef.current);
+      try {
+        const stored = JSON.parse(localStorage.getItem('customRouteGeoJSON'));
+        if (stored) {
+          upsertGeoJSONLayer(map, 'custom-route-source', [{
+            id: 'custom-route-layer',
+            type: 'line',
+            source: 'custom-route-source',
+            paint: { 'line-color': '#38bdf8', 'line-width': 5, 'line-opacity': 0.95 },
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+          }], stored);
+        }
+      } catch (_) {}
+
+      if (layers.routes) loadRoutes(map);
+      attachRouteInteractions(map);
     });
-  }, [mapMode, mapData, projectionMode, renderMarkers, clearMarkers]);
+  }, [mapMode, upsertGeoJSONLayer, layers.routes, loadRoutes, attachRouteInteractions]);
 
   useEffect(() => {
-    if (mapRef.current && mapData) renderMarkers(mapRef.current, mapData);
-  }, [mapData, layers, renderMarkers]);
+    if (!mapRef.current) return;
+    if (typeof mapRef.current.setProjection === 'function') {
+      mapRef.current.setProjection({ name: projectionMode });
+    }
+  }, [projectionMode]);
+
+  useEffect(() => {
+    localStorage.setItem('routeMode', routeMode);
+  }, [routeMode]);
+
+  useEffect(() => {
+    localStorage.setItem('routeOrigin', JSON.stringify(routeOrigin));
+  }, [routeOrigin]);
+
+  useEffect(() => {
+    localStorage.setItem('routeDestination', JSON.stringify(routeDestination));
+  }, [routeDestination]);
+
+  useEffect(() => {
+    localStorage.setItem('customRouteResult', JSON.stringify(routeResult));
+  }, [routeResult]);
+
+  useEffect(() => {
+    localStorage.setItem('customRouteGeoJSON', JSON.stringify(customRouteGeoJSON));
+  }, [customRouteGeoJSON]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+
+    const handleMapClick = (event) => {
+      const routeFeatures = map.queryRenderedFeatures(event.point, {
+        layers: ['routes-layer', 'custom-route-layer'].filter((id) => map.getLayer(id)),
+      });
+      if (routeFeatures.length) return;
+
+      const lng = event.lngLat.lng;
+      const lat = event.lngLat.lat;
+      if (coordinatePopupRef.current) coordinatePopupRef.current.remove();
+
+      const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, offset: 14, className: 'coordinate-marker-popup' })
+        .setLngLat([lng, lat])
+        .setHTML(`
+          <div style="min-width:220px;font-size:12px;line-height:1.7;color:#e5eefb">
+            <div style="font-weight:700;margin-bottom:5px">Map Coordinate</div>
+            <div>Latitude: ${lat.toFixed(6)}</div>
+            <div>Longitude: ${lng.toFixed(6)}</div>
+            <button id="copy-coordinate" style="width:100%;margin-top:7px;padding:6px;border:1px solid #475569;border-radius:6px;background:#1e293b;color:#e5eefb;cursor:pointer">Copy latitude, longitude</button>
+            <button id="set-origin" style="width:100%;margin-top:5px;padding:6px;border:1px solid #3b82f6;border-radius:6px;background:#1d4ed8;color:#fff;cursor:pointer">Send to Route Origin</button>
+            <button id="set-destination" style="width:100%;margin-top:5px;padding:6px;border:1px solid #38bdf8;border-radius:6px;background:#0369a1;color:#fff;cursor:pointer">Send to Route Destination</button>
+          </div>`)
+        .addTo(map);
+      coordinatePopupRef.current = popup;
+
+      const popupElement = popup.getElement();
+      popupElement?.querySelector('#copy-coordinate')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+      });
+      popupElement?.querySelector('#set-origin')?.addEventListener('click', () => {
+        setRouteOrigin({ latitude: lat.toFixed(6), longitude: lng.toFixed(6) });
+        setRoutePlannerOpen(true);
+        popup.remove();
+      });
+      popupElement?.querySelector('#set-destination')?.addEventListener('click', () => {
+        setRouteDestination({ latitude: lat.toFixed(6), longitude: lng.toFixed(6) });
+        setRoutePlannerOpen(true);
+        popup.remove();
+      });
+    };
+
+    map.on('click', handleMapClick);
+    return () => map.off('click', handleMapClick);
+  }, [mapReady]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map) return;
+
+    if (customRouteGeoJSON) {
+      upsertGeoJSONLayer(map, 'custom-route-source', [{
+        id: 'custom-route-layer',
+        type: 'line',
+        source: 'custom-route-source',
+        paint: { 'line-color': '#38bdf8', 'line-width': 5, 'line-opacity': 0.95 },
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+      }], customRouteGeoJSON);
+      attachRouteInteractions(map);
+      drawRouteEndpointMarkers(map);
+    }
+  }, [mapReady, customRouteGeoJSON, upsertGeoJSONLayer, attachRouteInteractions, drawRouteEndpointMarkers]);
+
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    renderMarkers(mapRef.current, mapData);
+  }, [mapReady, mapData, layers, activeAssetType, controlKeys, renderMarkers]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -346,12 +648,14 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
       } else {
         setLayerVisibility(map, 'heatmap-layer', false);
       }
+
       if (layers.routes) {
-        if (!layersLoadedRef.current.routes) await loadRoutes(map);
+        await loadRoutes(map);
         setLayerVisibility(map, 'routes-layer', true);
       } else {
         setLayerVisibility(map, 'routes-layer', false);
       }
+
       if (layers.geofences) {
         if (!layersLoadedRef.current.geofences) await loadGeofences(map);
         setLayerVisibility(map, 'geofences-fill', true);
@@ -362,7 +666,7 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
       }
     };
     sync();
-  }, [layers, mapReady, loadHeatmap, loadRoutes, loadGeofences, setLayerVisibility]);
+  }, [layers, mapReady, routeProvider, loadHeatmap, loadRoutes, loadGeofences, setLayerVisibility]);
 
   const showOfflineBanner = mapMode === 'offline' || offlineMode;
   const bannerMessage = mapMode === 'offline'
@@ -380,6 +684,47 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
         </div>
       )}
       {layers.threejs && mapReady && <ThreeOverlay map={mapRef} />}
+      <div className={styles.routePlanner}>
+        <button type="button" className={styles.routePlannerToggle} onClick={() => setRoutePlannerOpen((open) => !open)}>
+          {routePlannerOpen ? 'Close Route Planner' : 'Route Planner'}
+        </button>
+        {routePlannerOpen && (
+          <div className={styles.routePlannerPanel}>
+            <label>
+              Mode
+              <select value={routeMode} onChange={(e) => setRouteMode(e.target.value)}>
+                <option value="driving">Driving</option>
+                <option value="walking">Walking</option>
+                <option value="cycling">Cycling</option>
+                <option value="motorcycle">Motorcycle/Boda-boda</option>
+                <option value="aircraft">Aircraft</option>
+                <option value="ship">Ship</option>
+                <option value="train">Train</option>
+              </select>
+            </label>
+            <div className={styles.routePointGrid}>
+              <label>Origin Latitude<input value={routeOrigin.latitude} onChange={(e) => setRouteOrigin((point) => ({ ...point, latitude: e.target.value }))} /></label>
+              <label>Origin Longitude<input value={routeOrigin.longitude} onChange={(e) => setRouteOrigin((point) => ({ ...point, longitude: e.target.value }))} /></label>
+              <label>Destination Latitude<input value={routeDestination.latitude} onChange={(e) => setRouteDestination((point) => ({ ...point, latitude: e.target.value }))} /></label>
+              <label>Destination Longitude<input value={routeDestination.longitude} onChange={(e) => setRouteDestination((point) => ({ ...point, longitude: e.target.value }))} /></label>
+            </div>
+            <div className={styles.routeActions}>
+              <button type="button" className={styles.routeDrawButton} onClick={resolveAndDrawRoute}>Draw Route</button>
+              {customRouteGeoJSON && (
+                <button type="button" className={styles.routeClearButton} onClick={clearCustomRoute}>Clear Route</button>
+              )}
+            </div>
+            {routeResult && (
+              <div className={styles.routeResult}>
+                <strong>{routeResult.engine}</strong>
+                {routeResult.distance != null && ` • ${(routeResult.distance / 1000).toFixed(2)} km`}
+                {routeResult.duration != null && ` • ${Math.round(routeResult.duration / 60)} min`}
+                {routeResult.warning && <div>{routeResult.warning}</div>}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <MapControls
         onResetNorth={resetNorth}
         projectionMode={projectionMode}

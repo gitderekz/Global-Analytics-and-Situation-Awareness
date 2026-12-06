@@ -25,7 +25,7 @@ const sampleHints = {
   users: 'firstName, lastName, email, password, roleId, status',
   notifications: 'userId, title, message, type, isRead',
   geofences: 'name, type, description, active, points',
-  routes: 'name, status, points',
+  routes: 'name, status, travelMode, points',
 };
 
 export default function ImportPage() {

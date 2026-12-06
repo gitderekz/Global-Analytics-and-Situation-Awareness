@@ -1,8 +1,11 @@
 const { success, error } = require('../utils/response');
 const analyticsService = require('../services/analyticsService');
 const geospatialService = require('../services/geospatialService');
-const { Event, Asset, Device } = require('../models');
+const { Event, Asset, Device, Location, District, City, Region, Country } = require('../models');
 const { buildFeatureCollection } = require('../services/geojsonService');
+const { calculateRoute, getRoutingProvider } = require('../services/routingService');
+const axios = require('axios');
+const db = require('../models');
 
 exports.getKPIs = async (req, res) => {
   try {
@@ -73,10 +76,23 @@ exports.search = async (req, res) => {
 exports.getMapData = async (req, res) => {
   try {
     const where = analyticsService.buildWhere(req.query);
+    const locationInclude = {
+      model: Location,
+      include: [{
+        model: District,
+        include: [{
+          model: City,
+          include: [{ model: Region, include: [{ model: Country }] }],
+        }],
+      }, {
+        model: City,
+        include: [{ model: Region, include: [{ model: Country }] }],
+      }],
+    };
     const [events, assets, devices] = await Promise.all([
-      Event.findAll({ where, limit: 5000 }),
-      Asset.findAll({ limit: 5000 }),
-      Device.findAll({ limit: 5000 }),
+      Event.findAll({ where, limit: 5000, include: [locationInclude] }),
+      Asset.findAll({ limit: 5000, include: [locationInclude] }),
+      Device.findAll({ limit: 5000, include: [locationInclude] }),
     ]);
 
     return success(res, {
@@ -84,6 +100,61 @@ exports.getMapData = async (req, res) => {
       assets: buildFeatureCollection(assets, 'asset'),
       devices: buildFeatureCollection(devices, 'device'),
     });
+  } catch (err) {
+    return error(res, err.message, 500);
+  }
+};
+
+exports.resolveRoute = async (req, res) => {
+  try {
+    const points = Array.isArray(req.body?.points) ? req.body.points : [];
+    const mode = req.body?.mode || req.query?.mode || 'driving';
+    const result = await calculateRoute(points, mode);
+    return success(res, result);
+  } catch (err) {
+    return error(res, err.message, 500);
+  }
+};
+
+exports.getRoutingProvider = async (req, res) => {
+  try {
+    const provider = await getRoutingProvider();
+    const valhallaUrl = process.env.VALHALLA_URL || 'http://localhost:8002';
+    const osrmUrl = process.env.OSRM_URL || 'http://localhost:5001';
+    const osrmFootUrl = process.env.OSRM_FOOT_URL || 'http://localhost:5002';
+    const osrmBicycleUrl = process.env.OSRM_BICYCLE_URL || 'http://localhost:5003';
+
+    const check = async (url) => {
+      try {
+        await axios.get(url, { timeout: 1500, validateStatus: () => true });
+        return true;
+      } catch (_) { return false; }
+    };
+
+    const [valhallaAvailable, osrmAvailable, osrmFootAvailable, osrmBicycleAvailable] = await Promise.all([
+      check(valhallaUrl),
+      check(`${osrmUrl}/route/v1/driving/39.2083,-6.7924;39.2084,-6.7925?overview=false`),
+      check(`${osrmFootUrl}/route/v1/driving/39.2083,-6.7924;39.2084,-6.7925?overview=false`),
+      check(`${osrmBicycleUrl}/route/v1/driving/39.2083,-6.7924;39.2084,-6.7925?overview=false`),
+    ]);
+
+    return success(res, { provider, valhallaAvailable, osrmAvailable, osrmFootAvailable, osrmBicycleAvailable, valhallaUrl, osrmUrl, osrmFootUrl, osrmBicycleUrl });
+  } catch (err) {
+    return error(res, err.message, 500);
+  }
+};
+
+exports.setRoutingProvider = async (req, res) => {
+  try {
+    const provider = req.body?.provider;
+    if (!['valhalla', 'osrm'].includes(provider)) return error(res, 'Provider must be valhalla or osrm', 400);
+
+    const [setting] = await db.Setting.findOrCreate({
+      where: { key: 'routingProvider' },
+      defaults: { key: 'routingProvider', value: provider, description: 'Selected map route drawing provider' },
+    });
+    await setting.update({ value: provider, description: 'Selected map route drawing provider' });
+    return success(res, { provider });
   } catch (err) {
     return error(res, err.message, 500);
   }
