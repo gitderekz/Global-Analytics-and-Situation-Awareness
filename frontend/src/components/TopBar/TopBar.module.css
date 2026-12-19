@@ -31,6 +31,7 @@
 }
 
 .search {
+  position: relative;
   display: flex;
   align-items: center;
   background: var(--bg-tertiary);
@@ -39,6 +40,7 @@
   padding: 0 12px;
   max-width: 400px;
   flex: 1;
+  min-width: 220px;
 }
 
 .searchIcon {
@@ -53,6 +55,105 @@
   padding: 8px 0;
   width: 100%;
   font-size: 13px;
+  outline: none;
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+.search input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.searchLoading {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: searchSpin 0.7s linear infinite;
+}
+
+@keyframes searchSpin {
+  to { transform: rotate(360deg); }
+}
+
+.suggestions {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  min-width: 320px;
+  max-height: min(420px, 65vh);
+  overflow-y: auto;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.25);
+  z-index: 300;
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.suggestion:hover,
+.suggestionActive {
+  background: var(--bg-tertiary);
+}
+
+.suggestionPin {
+  color: var(--accent);
+  font-size: 15px;
+}
+
+.suggestionText {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.suggestionText strong,
+.suggestionText small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.suggestionText strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.suggestionText small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.searchMessage {
+  padding: 16px 14px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.searchFooter {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border-color);
+  color: var(--text-muted);
+  font-size: 10px;
 }
 
 .right {

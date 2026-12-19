@@ -48,6 +48,7 @@ const SEVERITY_COLORS = {
 export default function MapContainer({ mapData, onObjectClick, controlKeys, assetTypeFilters = [] }) {
   const mapContainer = useRef(null);
   const mapRef = useRef(null);
+  const searchMarkerRef = useRef(null);
   const clusterRef = useRef(null);
   const markersRef = useRef([]);
   const layersLoadedRef = useRef({ heatmap: false, routes: false, geofences: false });
@@ -74,6 +75,7 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
     catch (_) { return null; }
   });
   const { center, zoom, layers, setSelectedObject } = useMapStore();
+  const searchedPlace = useMapStore((state) => state.searchedPlace);
   const { mapMode, projectionMode, setProjectionMode, routeProvider } = useSettingsStore();
   const mapDataRef = useRef(mapData);
 
@@ -498,6 +500,8 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
     });
 
     return () => {
+      searchMarkerRef.current?.remove();
+      searchMarkerRef.current = null;
       clearMarkers();
       map.remove();
       mapRef.current = null;
@@ -508,6 +512,24 @@ export default function MapContainer({ mapData, onObjectClick, controlKeys, asse
   useEffect(() => {
     if (mapRef.current) mapRef.current.flyTo({ center, zoom, duration: 1000 });
   }, [center, zoom]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !searchedPlace) return undefined;
+
+    searchMarkerRef.current?.remove();
+    const popup = new maplibregl.Popup({ offset: 24, closeButton: false })
+      .setText(searchedPlace.label || searchedPlace.name || 'Selected place');
+    searchMarkerRef.current = new maplibregl.Marker({ color: '#2563eb' })
+      .setLngLat([searchedPlace.lng, searchedPlace.lat])
+      .setPopup(popup)
+      .addTo(map);
+
+    return () => {
+      searchMarkerRef.current?.remove();
+      searchMarkerRef.current = null;
+    };
+  }, [searchedPlace, mapReady]);
 
   useEffect(() => {
     if (!mapRef.current) return;

@@ -629,10 +629,15 @@ The application is designed to work offline, with all routing and map rendering 
 This route planner application provides a flexible and extensible solution for planning routes between Dar es Salaam and Dodoma. By leveraging open-source technologies and locally hosted services, the application ensures user privacy and data security while offering comprehensive routing capabilities.
 
 ==========================
-Now make the complete list of instructioins and comand guides for setting up running valhalla and osrm from downloading git repos and map tiles to connectig it to the frontend/backend in case:
+From what we have done until now everything is running, lets do this task:
+Now generate a markdown file that states/illustrate the complete, clear and easy to follow list of instructioins and comand guides for  setting up running 'Global Turn-by-Turn Routing Engines' valhalla and osrm from downloading their git repos and planet-261207.osm.pbf file, Processing planet-261207.osm.pbf for Valhalla and OSRM for both profiles/modes[driving, walking, bicycle, motorcycle/scooter, and ferry/train], Then connectig it to the frontend/backend. This will be helpful in case of any of these scenarios:
 1. i got another pc and i want to repeat doing the complete set up 
-2. i get the new map either whole world or continent[africa,asia,europ,n-america,s-america,australia,antactica]
+2. i get the new .pbf map either whole world or continent[africa,asia,europ,n-america,s-america,australia,antactica]
 3. i just want to run the project backend,frontend,maptilerserver and draw routes using either valhalla or osrm as i wish
+
+Guide all processes clearly and easy to follow even for a beginner and lastly if there will be any unused/byproduct/caches/trash of files/folders generated you will show how to get rid of them so as to free space
+- State clearly all the links
+>NOTE: THIS GUIDE WILL BE REUSED REPEATEDLY FOR TEACHING, TRAINING, AND REAL-WORLD IMPLEMENTATION. THEREFORE, IT MUST BE SELF-SUSTAINING, COMPREHENSIVE, AND PRACTICAL, REQUIRING MINIMAL EXTERNAL SUPPORT OR CONTINUOUS REVISION.
 
 now can we delete all the broken/unused caches and files/trash that we got along te way?
 
@@ -715,3 +720,12 @@ Potential Issues to Watch For
 • Repeated route loading: Unlike heatmap and geofences, loadRoutes(map) runs every time layers.routes is truthy and the effect re-runs, without checking a loaded ref.
 • Race conditions & unmounted updates: Rapidly toggling layers can cause overlapping async calls to finish out of order or update state/layers after cleanup.
 • Missing mapReady guard: mapReady is in the dependency array, so make sure map is initialized before load* or setLayerVisibility runs.
+
+====
+- when i double click on the map it should only zoom in and bypass the single click action
+- additionally lets add markers to further distinguish origin and destination on top of current dots, for origin add [person running,car,train,aeroplane,bycycle,motorcycle,ship] depending on the active/selected mode. And let's use yellow geotag icon(location tag) like the standard one with hole on top and pointed down
+
+
+
+
+-----------

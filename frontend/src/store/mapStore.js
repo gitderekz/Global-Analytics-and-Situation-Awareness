@@ -6,6 +6,7 @@ export const useMapStore = create((set) => ({
   pitch: 0,
   bearing: 0,
   selectedObject: null,
+  searchedPlace: null,
   hoveredObject: null,
   filters: {},
   layers: {
@@ -21,6 +22,7 @@ export const useMapStore = create((set) => ({
 
   setView: (view) => set(view),
   setSelectedObject: (obj) => set({ selectedObject: obj }),
+  setSearchedPlace: (place) => set({ searchedPlace: place }),
   setHoveredObject: (obj) => set({ hoveredObject: obj }),
   setFilters: (filters) => set((s) => ({ filters: { ...s.filters, ...filters } })),
   toggleLayer: (layer) => set((s) => ({

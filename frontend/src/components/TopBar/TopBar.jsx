@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
 import { useAlertStore } from '../../store/alertStore';
@@ -14,24 +14,103 @@ export default function TopBar() {
   const { notifications, markNotificationRead } = useAlertStore();
   const { theme, setTheme } = useSettingsStore();
   const { mapMode } = useSettingsStore();
-  const { flyTo } = useMapStore();
+  const { flyTo, setSearchedPlace } = useMapStore();
   const { connected } = useSocketStore();
   const [search, setSearch] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [placeSearchUnavailable, setPlaceSearchUnavailable] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
+  const searchRef = useRef(null);
+  const skipSearchRef = useRef(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
-  const handleSearch = async (e) => {
-    e.preventDefault();
-    if (!search.trim()) return;
-    try {
-      const { data } = await api.get('/analytics/search', { params: { q: search } });
-      if (data.success && data.data.length > 0) {
-        const result = data.data[0];
-        if (result.lat && result.lng) flyTo(parseFloat(result.lng), parseFloat(result.lat), 10);
-      }
-    } catch { /* ignore */ }
+  useEffect(() => {
+    if (skipSearchRef.current) {
+      skipSearchRef.current = false;
+      setSearchOpen(false);
+      return undefined;
+    }
+    const query = search.trim();
+    if (query.length < 2) {
+      setSuggestions([]);
+      setSearchLoading(false);
+      setSearchOpen(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearchLoading(true);
+      setSearchOpen(true);
+      const [placeResponse, recordResponse] = await Promise.allSettled([
+        api.get('/geography/places/search', { params: { q: query }, signal: controller.signal }),
+        api.get('/analytics/search', { params: { q: query }, signal: controller.signal }),
+      ]);
+      if (controller.signal.aborted) return;
+
+      const places = placeResponse.status === 'fulfilled' && placeResponse.value.data.success
+        ? placeResponse.value.data.data.places || []
+        : [];
+      setPlaceSearchUnavailable(placeResponse.status !== 'fulfilled' || placeResponse.value.data.data?.available === false);
+      const records = recordResponse.status === 'fulfilled' && recordResponse.value.data.success
+        ? recordResponse.value.data.data || []
+        : [];
+      const validRecords = records.filter((result) => Number.isFinite(Number(result.lat)) && Number.isFinite(Number(result.lng)));
+      setSuggestions([...places, ...validRecords].slice(0, 10));
+      setActiveSuggestion(0);
+      setSearchLoading(false);
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search]);
+
+  useEffect(() => {
+    const closeOnOutsideClick = (event) => {
+      if (!searchRef.current?.contains(event.target)) setSearchOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick);
+  }, []);
+
+  const selectSuggestion = (result) => {
+    const lat = Number(result.lat);
+    const lng = Number(result.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    flyTo(lng, lat, result.type === 'place' && ['country', 'region'].includes(result.placeType) ? 7 : 14);
+    setSearchedPlace({ ...result, lat, lng });
+    const selectedLabel = result.label || result.name || '';
+    if (selectedLabel !== search) {
+      skipSearchRef.current = true;
+      setSearch(selectedLabel);
+    }
+    setSearchOpen(false);
+    searchRef.current?.querySelector('input')?.blur();
+  };
+
+  const handleSearchSubmit = (event) => {
+    event.preventDefault();
+    if (suggestions.length) selectSuggestion(suggestions[activeSuggestion] || suggestions[0]);
+  };
+
+  const handleSearchKeyDown = (event) => {
+    if (!searchOpen || !suggestions.length) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveSuggestion((index) => (index + 1) % suggestions.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveSuggestion((index) => (index - 1 + suggestions.length) % suggestions.length);
+    } else if (event.key === 'Escape') {
+      setSearchOpen(false);
+    }
   };
 
   const handleLogout = async () => {
@@ -55,14 +134,53 @@ export default function TopBar() {
           <span className={styles.logoIcon}>◉</span>
           <span className={styles.logoText}>Global Analytics</span>
         </div>
-        <form className={styles.search} onSubmit={handleSearch}>
-          <span className={styles.searchIcon}>⌕</span>
+        <form className={styles.search} onSubmit={handleSearchSubmit} ref={searchRef} role="search">
+          <span className={styles.searchIcon} aria-hidden="true">⌕</span>
           <input
-            type="text"
-            placeholder="Search events, assets, locations..."
+            type="search"
+            placeholder="Search places, cities, events, assets..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setSearchOpen(true); }}
+            onFocus={() => suggestions.length && setSearchOpen(true)}
+            onKeyDown={handleSearchKeyDown}
+            aria-label="Search places and map records"
+            aria-autocomplete="list"
+            aria-expanded={searchOpen}
+            aria-controls="map-search-suggestions"
           />
+          {searchLoading && <span className={styles.searchLoading} aria-label="Searching" />}
+          {searchOpen && search.trim().length >= 2 && (
+            <div className={styles.suggestions} id="map-search-suggestions" role="listbox" aria-label="Search suggestions">
+              {searchLoading && suggestions.length === 0 ? (
+                <div className={styles.searchMessage}>Searching places…</div>
+              ) : suggestions.length ? suggestions.map((result, index) => (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={index === activeSuggestion}
+                  key={`${result.type}-${result.id}-${result.lat}-${result.lng}`}
+                  className={`${styles.suggestion} ${index === activeSuggestion ? styles.suggestionActive : ''}`}
+                  onMouseEnter={() => setActiveSuggestion(index)}
+                  onClick={() => selectSuggestion(result)}
+                >
+                  <span className={styles.suggestionPin} aria-hidden="true">●</span>
+                  <span className={styles.suggestionText}>
+                    <strong>{result.name || result.label}</strong>
+                    <small>{result.label && result.label !== result.name ? result.label : result.type === 'place' ? result.placeType : result.type}</small>
+                  </span>
+                </button>
+              )) : (
+                <div className={styles.searchMessage}>
+                  {placeSearchUnavailable
+                    ? 'Place search is not configured; no matching platform records were found.'
+                    : 'No matching places or map records found.'}
+                </div>
+              )}
+              <div className={styles.searchFooter}>
+                {placeSearchUnavailable ? 'Place lookup unavailable • platform records only' : 'Search places and records'}
+              </div>
+            </div>
+          )}
         </form>
       </div>
 
